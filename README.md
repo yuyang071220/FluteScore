@@ -8,6 +8,12 @@ Turn a recording into a single melody for concert flute. FluteScore accepts audi
 
 **Try listening for note six.** The generated input plays it 34 cents sharp. The amber note in the review PDF marks the tuning issue. The video plays the transcribed pitch on a simulated flute. The [test](tests/practice.py) includes the source generator.
 
+## Browser edition · beta
+
+[Download the standalone HTML](https://github.com/yuyang071220/FluteScore/raw/refs/heads/main/web/index.html) and open it in a modern browser. No installation or network connection is required after downloading. Try the demo or select a short recording. Click a note to replay its source, adjust pitch or delete it. Export CSV or MusicXML, or copy the draft for an AI review.
+
+The lightweight browser detector is designed for clear single lines. Dense mixes may produce extra notes. The on-screen sketch shows pitch with equal spacing. MusicXML uses a user-set tempo and a 4/4 grid. Check the key, rhythm and octave before performing. Audio stays local. Only share copied data deliberately.
+
 ## Run locally
 
 Use Python 3.12 with FFmpeg on your PATH and Cairo installed. Run the following commands in a virtual environment.
