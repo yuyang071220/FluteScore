@@ -1,12 +1,20 @@
 # FluteScore
 
-Turn a recording into a single melody for concert flute. FluteScore accepts audio or video, estimates the lead line and exports a printable PDF, editable MusicXML and MIDI. A review sheet points you to moments worth checking by ear.
+Attach audio or video to get a single melody for concert flute directly in chat. Optional tools export PDF, MusicXML, MIDI and practice media.
 
 [![FluteScore following the sixth note of a practice phrase](assets/practice.png)](examples/follow.mp4)
 
 [Download the 9-second video](https://raw.githubusercontent.com/yuyang071220/FluteScore/main/examples/follow.mp4) · [Open the review score](examples/review.pdf) · [Read the skill](SKILL.md)
 
 **Try listening for note six.** The generated input plays it 34 cents sharp. The amber note in the review PDF marks the tuning issue. The video plays the transcribed pitch on a simulated flute. The [test](tests/practice.py) includes the source generator.
+
+## Use in chat
+
+Attach a recording and ask **“Write the lead melody here.”** Follow up with **“Check the second-to-last note”** or **“Show numbered notation.”** The default response fits a phone screen. No command line or separate web app is required for inline listening.
+
+- In a chat with FluteScore enabled, simply attach the audio and ask.
+- In another audio-capable chat, paste the [English instructions](SKILL.md) with the recording. A GitHub link alone does not install or run a skill. Audio access and pitch accuracy depend on the host.
+- For printable files and synchronized playback, request the full export in an environment with the bundled tools installed.
 
 ## Browser edition · beta
 
@@ -48,11 +56,6 @@ Keep the clean performance score and add any of these exports. Use `--practice` 
 
 Use FFmpeg with MP3, H.264 and AAC encoding support. Built-in synthesis needs no samples. For sampled playback install the FluidSynth system library and `pyfluidsynth`, then append `--soundfont /path/to/GM.sf2` to a playback command. Supply a General MIDI bank containing flute program 73 (zero-based).
 
-## Use as a skill
-
-For an agent that supports SKILL.md, place this repository in its skills directory under the folder name `flutescore`. Install the dependencies in the environment that runs the scripts. Attach a recording and try this prompt.
-
-> Use $flutescore to transcribe the chorus for concert flute. Keep the original key, suggest breaths and flag uncertain notes.
 
 ## Choose a mode
 
