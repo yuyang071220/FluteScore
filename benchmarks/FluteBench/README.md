@@ -2,7 +2,11 @@
 
 A small, public development benchmark for lead melody transcription. The 24 synthetic clips cover eight conditions at three transpositions. This set was used during FluteScore development. Scores do not estimate real-song accuracy.
 
-## Three-clip pilot
+## Browser edition
+
+[Download FluteBench HTML](https://github.com/yuyang071220/FluteScore/raw/refs/heads/main/benchmarks/FluteBench/index.html) and open it in your browser. No installation or archive required. Choose three or 24 clips, download each WAV, copy the prompt into the AI web chat, then paste its CSV reply back to score. Export results before reloading. Share only the WAV and prompt with the tested model.
+
+## Optional command-line pilot
 
 From the repository root with NumPy and SciPy installed, run
 
