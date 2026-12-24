@@ -4,3 +4,4 @@ music21>=9.1
 verovio>=5
 cairosvg>=2.7
 pypdf>=4
+Pillow>=10.1

@@ -217,9 +217,8 @@ def estimate(events):
             [.12,.05,.08,0,.06,.04,.07,.08]).min(axis=1))+.02*abs(b-105)/60
     return min(range(55,181),key=cost)
 
-def render(xml,pdf):
-    import verovio, cairosvg
-    from pypdf import PdfWriter, PdfReader
+def pages(xml):
+    import verovio
     tk=verovio.toolkit()
     tk.setOptions({'pageWidth':2100,'pageHeight':2970,'scale':40,'breaks':'auto',
                    'footer':'none','svgViewBox':False})
@@ -233,9 +232,18 @@ def render(xml,pdf):
             mark.tag='words'
             mark.text=f'{value} BPM'
     if not tk.loadData(ET.tostring(root, encoding='unicode')) or not tk.getPageCount(): raise ValueError('Cannot engrave score')
-    out=PdfWriter()
     for i in range(1,tk.getPageCount()+1):
-        page=PdfReader(io.BytesIO(cairosvg.svg2pdf(bytestring=tk.renderToSVG(i).encode()))).pages[0]
+        yield tk.renderToSVG(i)
+
+
+def render(xml,pdf,decorate=None):
+    from pypdf import PdfWriter, PdfReader
+    import cairosvg
+    out=PdfWriter()
+    for svg in pages(xml):
+        if decorate:
+            svg = decorate(svg)
+        page=PdfReader(io.BytesIO(cairosvg.svg2pdf(bytestring=svg.encode()))).pages[0]
         page.scale_to(595.28,841.89)
         out.add_page(page)
     out.write(str(pdf))
@@ -256,7 +264,14 @@ def main():
     ap.add_argument('--transpose',type=int,default=0)
     ap.add_argument('--key',help='music21 key, e.g. G, e, B-')
     ap.add_argument('--plain',action='store_true',help='Omit suggested phrasing')
+    ap.add_argument('--preview', action='store_true', help='Export simulated flute MP3')
+    ap.add_argument('--video', action='store_true', help='Export follow-along MP4 and MP3')
+    ap.add_argument('--review-score', action='store_true', help='Export flagged PDF and note checks')
+    ap.add_argument('--practice', action='store_true', help='Export all practice files')
+    ap.add_argument('--soundfont', type=Path, help='Use a local General MIDI SF2 for playback')
     args=ap.parse_args()
+    if args.soundfont and not (args.practice or args.video or args.preview):
+        ap.error('--soundfont requires --preview, --video or --practice')
     if args.start<0 or (args.end is not None and args.end<=args.start):
         ap.error('Require 0 <= start < end in seconds')
     audio=decode(args.vocals or args.audio,args.start,args.end)
@@ -333,6 +348,7 @@ def main():
         n=note.Note(p+args.transpose,quarterLength=(end-start)/4)
         part.append(n)
         cursor=end
+    note_flags=list(review)
     signature=None
     if args.key:
         signature=key.Key(args.key)
@@ -372,5 +388,8 @@ def main():
     print(len(events),'notes, quarter BPM',bpm,'meter',args.meter,'fifths',signature.sharps,flush=True)
     validate(xml,[e[2]+args.transpose for e in events])
     render(xml,folder/'score.pdf')
+    if args.practice or args.review_score or args.preview or args.video:
+        from practice import export
+        export(xml, args, events, note_flags, len(audio)/SR, pages, render)
 
 if __name__=='__main__': main()

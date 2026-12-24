@@ -7,6 +7,7 @@ output/
 *.wav
 *.mp3
 *.mp4
+!examples/follow.mp4
 *.m4a
 *.mov
 *.flac
