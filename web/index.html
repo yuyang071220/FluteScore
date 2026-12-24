@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FluteScore · Melody studio</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f6f5ee;color:#163732;font:16px/1.5 system-ui}main{width:min(1080px,93%);margin:auto;padding:20px 0 60px}header,.row,nav{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}header{padding:0 0 16px;border-bottom:1px solid #c6cfc4}b{font-size:21px}small,label{font-size:13px;font-weight:600}h1{font:clamp(35px,5vw,60px)/1.1 Georgia;margin:26px 0 10px;letter-spacing:-1px}p{color:#49615d;margin:8px 0 20px}section{background:white;border:1px solid #dbe2d9;border-radius:18px;margin-top:16px;padding:20px}button,select,input,.file{font:inherit;border:1px solid #bbcfc9;color:inherit;background:white;padding:10px 13px;border-radius:10px;max-width:100%}button,.file{font-size:14px;cursor:pointer;font-weight:650}button:hover{border-color:#218870}.primary,.file{color:white;background:#12604f;border-color:#12604f}button:disabled{opacity:.45;cursor:default}input[type=number]{width:92px}audio{width:100%;margin:14px 0 4px}aside{background:#103934;border-radius:14px;color:white;padding:16px}canvas{width:100%;height:95px;display:block}#status{color:#a9efd1;font-size:14px;overflow-wrap:anywhere}#sheet{overflow:auto;margin:12px 0}svg{display:block;width:100%;min-width:640px}g[data-i]{cursor:pointer}g[data-i]:hover ellipse{fill:#d47116}nav{justify-content:flex-start}#controls{background:#f4f6f0;border-radius:12px;padding:12px}textarea{width:100%;font:14px monospace;margin:15px 0 0}#label{font-variant-numeric:tabular-nums}#warning{color:#934400}summary{cursor:pointer}footer{font-size:13px;margin:18px 0}progress{width:100%;accent-color:#99f5be}h2{font-size:20px;margin:0} @media(max-width:650px){section{padding:12px}button,.file{padding:10px}h1{font-size:36px}}@media print{header,#source,nav,#controls,footer,details,#export,#warning,p,button{display:none!important}section{padding:0;border:none}#sheet{overflow:visible}svg{min-width:0;break-inside:avoid}body{background:white}}
+</style>
+<main><header><b>♫ FluteScore</b><small>MELODY STUDIO &nbsp; / &nbsp; LOCAL BETA</small></header>
+<h1>From recording to melody.</h1>
+<p>Find a lead line, listen back and correct individual notes. Audio stays on this device.</p>
+<section id="source"><div class="row"><nav><label class="file">Choose audio<input hidden type="file" id="file" accept="audio/*,video/mp4,video/webm"></label><button id="demo">Try a demo</button></nav>
+<select id="mode" aria-label="Source"><option value="solo">Solo flute</option><option value="mix">Voice with backing</option></select></div>
+<audio controls></audio>
+<aside><canvas width="1600" height="180"></canvas><div id="status" role="status">Choose a browser-decodable recording or try the demo.</div><progress hidden max="100"></progress></aside>
+<p>Start with 10–30 seconds of clear melody. Dense chords and overlapping voices may confuse the detector.</p>
+<div class="row"><nav><label>Start (s) <input id="start" type="number" min="0" value="0" step=".1"></label><label>End (s) <input id="end" type="number" min="0" step=".1"></label></nav><button id="go" class="primary" disabled>Extract melody</button></div></section>
+<section id="output" hidden><div class="row"><h2 id="title">Melody</h2><nav><button id="play" class="primary">Play flute</button><button id="stop">Stop</button></nav></div>
+<p>Pitch sketch · Equal spacing. Select a note to edit it. Amber marks a possible pitch or timing issue.</p>
+<div id="sheet"></div>
+<div id="controls"><div class="row"><b id="label"></b><button id="listen">Hear source</button></div><nav><button id="prev">←</button><button id="next">→</button><button id="down">− semitone</button><button id="up">+ semitone</button><button id="delete">Delete</button><button id="undo">Undo</button></nav></div>
+<p id="warning"></p>
+<div id="export"><nav><button id="csv">Notes CSV</button><button id="ai">Copy for AI</button><label>Grid BPM <input id="bpm" type="number" value="120" min="30" max="300"></label><button id="xml">MusicXML</button><button id="print">Print sketch</button></nav>
+<p>CSV preserves source seconds and register. MusicXML uses a sixteenth-note grid at the chosen tempo, 4/4 and written accidentals. Check the beat and key in your notation editor.</p></div>
+<details id="text"><summary>Review prompt & note data</summary><textarea readonly rows="9" id="data"></textarea></details></section>
+<footer>FluteScore Web · No uploads, no account, no external libraries. The browser detector is experimental. Reloading clears edits.</footer></main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id),audio=document.querySelector('audio'),bar=document.querySelector('progress');
+let ctx,source,notes=[],selected=0,historyNotes=[],url,player,timer,generation=0,playID=0;
+const hz=p=>440*2**((p-69)/12),names='C C# D D# E F F# G G# A A# B'.split(' '),nameOf=p=>names[p%12]+(Math.floor(p/12)-1);
+const statusText=s=>$('status').textContent=s;
+function context(){if(!ctx)ctx=new (window.AudioContext||window.webkitAudioContext)();return ctx}
+function stop(){playID++;audio.pause();clearTimeout(timer);if(player){player.disconnect();player=null}}
+function reset(){
+ stop();generation++;source=null;notes=[];historyNotes=[];$('go').disabled=true;$('output').hidden=true;bar.hidden=true;
+ if(url)URL.revokeObjectURL(url);audio.removeAttribute('src');audio.load();return generation
+}
+function loaded(buffer,blob){
+ source=buffer;url=URL.createObjectURL(blob);audio.src=url;$('start').value=0;$('end').value=Math.min(30,buffer.duration).toFixed(3);$('go').disabled=false;
+ let x=buffer.getChannelData(0),g=document.querySelector('canvas').getContext('2d');g.clearRect(0,0,1600,180);g.fillStyle='#9de8be';
+ for(let i=0;i<400;i++){let a=0;for(let j=Math.floor(i*x.length/400);j<(i+1)*x.length/400;j+=3)a=Math.max(a,Math.abs(x[j]));g.fillRect(i*4,90-85*a,2.5,Math.max(2,a*170))}
+ statusText(buffer.duration.toFixed(2)+' seconds · Ready to transcribe')
+}
+$('file').onchange=async e=>{
+ let file=e.target.files[0];if(!file)return;let id=reset();statusText('Decoding…');
+ try{let ac=context(),buf=await ac.decodeAudioData(await file.arrayBuffer());if(id===generation)loaded(buf,file)}
+ catch{if(id===generation)statusText('Cannot decode this file. Try a shorter WAV or MP3.')}finally{e.target.value=''}
+};
+$('demo').onclick=()=>{
+ reset();$('file').value='';$('mode').value='solo';
+ let b=context().createBuffer(1,96000,16000),x=b.getChannelData(0);
+ [72,74,76,79,79,81,79,0,76,74,72,72].forEach((p,j)=>{if(!p)return;for(let i=0;i<7100;i++){let a=2*Math.PI*hz(p)*i/16000;x[j*8000+i]=.65*Math.min(1,i/300,(7100-i)/500)*(Math.sin(a)+.12*Math.sin(2*a))}});
+ let v=new DataView(new ArrayBuffer(x.length*2+44));
+ for(let [i,s] of [[0,'RIFF'],[8,'WAVEfmt '],[36,'data']])for(let c of s)v.setUint8(i++,c.charCodeAt(0));
+ for(let [i,n] of [[4,x.length*2+36],[16,16],[24,16000],[28,32000],[40,x.length*2]])v.setUint32(i,n,true);
+ for(let [i,n] of [[20,1],[22,1],[32,2],[34,16]])v.setUint16(i,n,true);
+ x.forEach((n,i)=>v.setInt16(44+i*2,n*32000,true));loaded(b,new Blob([v.buffer],{type:'audio/wav'}))
+};
+async function extract(x,offset,mix,id){
+ let frames=[],energy=[],win=Float64Array.from({length:512},(_,j)=>.5-.5*Math.cos(2*Math.PI*j/511)),y=new Float64Array(512);
+ const lo=mix?40:57,hi=mix?89:98,coef=Array.from({length:111},(_,p)=>2*Math.cos(2*Math.PI*hz(p)/8000));
+ for(let i=0;i<x.length;i+=160){
+  if(i%10240===0){bar.value=90*i/x.length;await new Promise(r=>setTimeout(r,0));if(id!==generation)return []}
+  let v=0,m=new Float64Array(hi+13);
+  for(let j=0;j<512;j++){let s=x[i+j-256]||0;y[j]=s*win[j];if(j>=176&&j<336)v+=s*s}
+  energy.push(v);
+  for(let p=lo;p<m.length;p++){
+   let a=0,b=0,c=coef[p];
+   for(let j=0;j<512;j++){let z=y[j]+c*a-b;b=a;a=z}
+   m[p]=Math.sqrt(Math.max(0,a*a+b*b-c*a*b))
+  }
+  frames.push(m)
+ }
+ let max=Math.max(...energy),avg=new Float64Array(hi+13);
+ let votes=frames.map((m,i)=>{
+  if(mix&&i%5===0){
+   avg.fill(0);let l=Math.max(0,i-40),r=Math.min(frames.length,i+41);
+   for(let k=l;k<r;k++)for(let p=lo;p<avg.length;p++)avg[p]+=frames[k][p]/(r-l)
+  }
+  let best=0,other=0,pitch=0;
+  for(let p=lo;p<=hi;p++){
+   if(m[p]<m[p-1]||m[p]<m[p+1])continue;
+   let s=(m[p]+.28*Math.min(m[p],m[p+12]))*(mix?Math.min(1,hz(p)/240)*Math.max(.19,1-avg[p]/(m[p]+1e-9)):1);
+   if(s>best){other=best;best=s;pitch=p}else other=Math.max(other,s)
+  }
+  return {p:energy[i]>max*.003?pitch:0,best,weak:other>best*.72}
+ });
+ let top=votes.map(v=>v.best).sort((a,b)=>a-b)[Math.floor(votes.length*.85)];
+ let seq=votes.map(v=>v.best<top*(mix?.29:.06)?0:v.p),out=[];
+ for(let i=1;i+1<seq.length;i++)if(seq[i-1]===seq[i+1]&&energy[i]>.1*energy[i-1])seq[i]=seq[i-1];
+ for(let i=0,j;i<seq.length;i=j){
+  j=i+1;while(j<seq.length&&seq[i]===seq[j])j++;
+  if(!seq[i]||j-i<3)continue;
+  let a=offset+Math.max(0,(i-.5)*.02),b=offset+Math.min(x.length/8000,(j-.5)*.02),p=seq[i],last=out.at(-1);
+  if(last&&last.p===p&&a-last.b<.041&&energy.slice(Math.max(0,i-2),i+1).every(z=>z>max*.018)){last.b=b;continue}
+  out.push({a,b,p,weak:j-i<6||votes.slice(i,j).filter(v=>v.weak).length>(j-i)/4})
+ }
+ return out
+}
+$('go').onclick=async()=>{
+ let a=+$('start').value,b=Math.min(source.duration,+$('end').value);
+ if(a<0||b-a<.1||b-a>120)return statusText('Choose a clip from 0.1 to 120 seconds.');
+ stop();let id=++generation;bar.hidden=false;$('go').disabled=true;$('output').hidden=true;statusText('Tracking the lead…');
+ try{
+ let c=new OfflineAudioContext(1,Math.round(8000*(b-a)),8000),node=c.createBufferSource();node.buffer=source;node.connect(c.destination);node.start(0,a,b-a);
+ let buf=await c.startRendering(),res=await extract(buf.getChannelData(0),a,$('mode').value==='mix',id);
+ if(id!==generation)return;
+ if(!res.length)return statusText('No stable notes. Try a different passage.');
+ notes=res;historyNotes=[];$('output').hidden=false;draw(0);statusText('Draft ready · Check against the recording.')
+ }catch(e){if(id===generation)statusText('Analysis failed. '+e.message)}
+ finally{if(id===generation){bar.hidden=true;$('go').disabled=false}}
+};
+function csv(){return ['start_s,end_s,source_midi',...notes.map(n=>[n.a.toFixed(3),n.b.toFixed(3),n.p].join(','))].join('\n')}
+function draw(idx){
+ selected=Math.max(0,Math.min(notes.length-1,idx));
+ $('title').textContent=notes.length+' notes · '+notes.filter(n=>n.weak).length+' flagged';
+ let html='';
+ notes.forEach(({p,weak},i)=>{
+  if(i%16===0)html+='<svg viewBox="0 0 960 260" xmlns="http://www.w3.org/2000/svg">'+[0,1,2,3,4].map(k=>'<path d="M12 '+(90+12*k)+'h936" stroke="#809a92"/>').join('')+'<text x="15" y="119">G</text>';
+  let x=58+56*(i%16),step=7*(Math.floor(p/12)-5)+[0,0,1,1,2,3,3,4,4,5,5,6][p%12],y=150-6*step;
+  html+='<g data-i="'+i+'" fill="'+(weak?'#ad5400':'#183a34')+'"><rect x="'+(x-24)+'" y="4" width="48" height="252" rx="10" fill="'+(i===selected?'#cbf1df':'transparent')+'" fill-opacity=".62"/>';
+  for(let k=150;k<=y;k+=12)html+='<path d="M'+(x-15)+' '+k+'h30" stroke="#1d4137"/>';
+  for(let k=78;k>=y;k-=12)html+='<path d="M'+(x-15)+' '+k+'h30" stroke="#1d4137"/>';
+  if(nameOf(p).includes('#'))html+='<text x="'+(x-23)+'" y="'+(y+5)+'">♯</text>';
+  html+='<ellipse cx="'+x+'" cy="'+y+'" rx="9" ry="6" transform="rotate(-18 '+x+' '+y+')"/><text x="'+x+'" y="244" font-size="16" text-anchor="middle">'+nameOf(p)+'</text></g>';
+  if(i%16===15||i===notes.length-1)html+='</svg>'
+ });
+ $('sheet').innerHTML=html;
+ let n=notes[selected];$('label').textContent='#'+(selected+1)+' · '+nameOf(n.p)+' · '+n.a.toFixed(2)+'–'+n.b.toFixed(2)+' s';
+ $('undo').disabled=!historyNotes.length;$('delete').disabled=notes.length===1;
+ $('warning').textContent=(n.weak?'Check this short or ambiguous note. ':'')+(n.p<60||n.p>96?'Outside usual flute range. Source register retained.':'');
+ $('data').value='Review this draft for jumps, repeated attacks and backing notes. Give timestamps and evidence. Do not claim to have heard audio unless supplied.\n'+csv();
+ let box=$('sheet').getBoundingClientRect(),r=$('sheet').querySelector('[data-i="'+selected+'"]').getBoundingClientRect();if(r.right>box.right||r.left<box.left)$('sheet').scrollLeft+=r.left-box.left-65
+}
+$('sheet').onclick=e=>{let g=e.target.closest('[data-i]');if(g)draw(+g.dataset.i)};
+$('prev').onclick=()=>draw(selected-1);$('next').onclick=()=>draw(selected+1);
+for(let key of ['up','down','delete'])$(key).onclick=()=>{
+ stop();historyNotes.push([selected,notes.map(n=>({...n}))]);if(historyNotes.length>60)historyNotes.shift();
+ if(key==='delete')notes.splice(selected,1);else notes[selected].p=Math.min(100,Math.max(36,notes[selected].p+(key==='up'?1:-1)));draw(selected)
+};
+$('undo').onclick=()=>{stop();[selected,notes]=historyNotes.pop();draw(selected)};
+$('listen').onclick=()=>{stop();let n=notes[selected];audio.currentTime=Math.max(0,n.a-.12);audio.play();timer=setTimeout(()=>audio.pause(),(n.b-audio.currentTime+.14)*1000)};
+$('play').onclick=async()=>{
+ stop();let id=playID,c=context();await c.resume();if(id!==playID)return;
+ player=c.createGain();player.connect(c.destination);let t0=c.currentTime+.08-notes[0].a;
+ let wave=c.createPeriodicWave(new Float32Array(5),new Float32Array([0,1,.19,.07,.02]));
+ for(let n of notes){
+  let a=t0+n.a,b=t0+n.b,g=c.createGain();g.connect(player);
+  g.gain.setValueAtTime(0,a);g.gain.linearRampToValueAtTime(.26,a+.014);g.gain.setValueAtTime(.24,b-.022);g.gain.linearRampToValueAtTime(0,b);
+  let o=c.createOscillator();o.frequency.value=hz(n.p);o.setPeriodicWave(wave);o.connect(g);o.start(a);o.stop(b)
+ }
+ let i=0;function tick(){if(id!==playID)return;while(i<notes.length&&notes[i].a+t0<=c.currentTime)draw(i++);if(i<notes.length)timer=setTimeout(tick,35)}
+ tick()
+};
+$('stop').onclick=stop;
+function save(filename,data){let a=document.createElement('a');a.download=filename;a.href=URL.createObjectURL(new Blob([data],{type:'application/octet-stream'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}
+$('csv').onclick=()=>save('melody.csv',csv());$('print').onclick=()=>window.print();
+$('ai').onclick=async()=>{try{await navigator.clipboard.writeText($('data').value);$('ai').textContent='Copied';setTimeout(()=>$('ai').textContent='Copy for AI',1500)}catch{$('text').open=true;$('data').select()}};
+$('xml').onclick=()=>{
+ let bpm=+$('bpm').value;
+ if(bpm<30||bpm>300)return $('warning').textContent='Choose 30–300 BPM.';
+ let s='<?xml version="1.0" encoding="UTF-8"?><score-partwise version="4.0"><part-list><score-part id="P1"><part-name>Flute</part-name></score-part></part-list><part id="P1">',pos=0;
+ function emit(p,len){
+  let cont=false;
+  while(len>0){
+   if(pos%16===0)s+='<measure number="'+(1+pos/16)+'">';
+   if(pos===0)s+='<attributes><divisions>4</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes><direction><sound tempo="'+bpm+'"/></direction>';
+   let d=[16,8,4,2,1].find(x=>x<=len&&x<=16-pos%16),type={16:'whole',8:'half',4:'quarter',2:'eighth',1:'16th'}[d];
+   let ties=p?[...(cont?['stop']:[]),...(len>d?['start']:[])]:[];
+   s+='<note>'+(p?'<pitch><step>'+names[p%12][0]+'</step>'+(names[p%12].length>1?'<alter>1</alter>':'')+'<octave>'+(Math.floor(p/12)-1)+'</octave></pitch>':'<rest/>')+'<duration>'+d+'</duration>'+ties.map(t=>'<tie type="'+t+'"/>').join('')+'<type>'+type+'</type>';
+   if(ties.length)s+='<notations>'+ties.map(t=>'<tied type="'+t+'"/>').join('')+'</notations>';
+   s+='</note>';cont=true;len-=d;pos+=d;if(pos%16===0)s+='</measure>'
+  }
+ }
+ const tick=t=>Math.round((t-notes[0].a)*bpm/15);
+ for(let n of notes){emit(0,tick(n.a)-pos);emit(n.p,Math.max(1,tick(n.b)-pos))}
+ if(pos%16)emit(0,16-pos%16);
+ save('melody.musicxml',s+'</part></score-partwise>')
+};
+</script></html>
