@@ -4,7 +4,6 @@ from pathlib import Path
 import numpy as np
 from scipy.ndimage import median_filter, maximum_filter1d
 from scipy.signal import find_peaks
-from music21 import stream, note, meter, instrument, tempo, clef, metadata, key
 
 SR, HOP, SIZE = 16000, 160, 4096
 
@@ -251,7 +250,8 @@ def render(xml,pdf,decorate=None):
 def main():
     ap=argparse.ArgumentParser()
     ap.add_argument('audio',type=Path)
-    ap.add_argument('output',type=Path)
+    ap.add_argument('output',type=Path,nargs='?')
+    ap.add_argument('--chat',action='store_true',help='Return raw candidate notes as JSON without writing files')
     ap.add_argument('--mode',choices=['auto','solo','flute','mix','pop'],default='auto')
     ap.add_argument('--start',type=float,default=0)
     ap.add_argument('--end',type=float)
@@ -271,6 +271,12 @@ def main():
     ap.add_argument('--soundfont', type=Path, help='Use a local General MIDI SF2 for playback')
     ap.add_argument('--fusion', action='store_true', help='Experimental periodic foreground check for pop/mix')
     args=ap.parse_args()
+    if args.chat:
+        if (args.output or args.practice or args.video or args.preview or args.review_score
+                or args.soundfont or args.transpose or args.key or args.plain):
+            ap.error('--chat returns source candidates only. Omit output and engraving options.')
+    elif args.output is None:
+        ap.error('output directory required unless using --chat')
     if args.soundfont and not (args.practice or args.video or args.preview):
         ap.error('--soundfont requires --preview, --video or --practice')
     if args.start<0 or (args.end is not None and args.end<=args.start):
@@ -278,7 +284,7 @@ def main():
     audio=decode(args.vocals or args.audio,args.start,args.end)
     if args.mode=='auto':
         args.mode='pop' if args.vocals else choose_mode(audio)
-        print('Estimated mode:',args.mode)
+        if not args.chat: print('Estimated mode:',args.mode)
     if args.vocals and args.mode!='pop': ap.error('--vocals needs --mode pop')
     if args.fusion and (args.mode not in ('pop','mix') or args.syllables or args.vocals):
         ap.error('--fusion requires pop or mix without syllable windows or a stem')
@@ -300,7 +306,26 @@ def main():
             initial_bpm=args.bpm or estimate(raw)
             events,fragment_flags=reduce_mix(raw,initial_bpm,audio,SR,args.start)
             review.extend(fragment_flags)
-            print('Main melody:',len(raw),'to',len(events),'events')
+            if not args.chat: print('Main melody:',len(raw),'to',len(events),'events')
+    if args.chat:
+        import json
+        names = 'C C# D D# E F F# G G# A A# B'.split()
+        rows = []
+        for a,b,p,cents in events:
+            p = int(p)
+            flags = [msg for left,right,msg in review if left < b and right > a]
+            if abs(cents) >= 30:
+                flags.append('Pitch near semitone boundary')
+            if b-a < .105:
+                flags.append('Short attack')
+            rows.append(dict(start_sec=float(a),end_sec=float(b),
+                             note=names[p%12]+str(p//12-1),midi_pitch=p,flags=flags))
+        print(json.dumps(dict(mode=args.mode,source_start=args.start,
+                              source_end=args.start+len(audio)/SR,
+                              status='unverified_candidates',
+                              check_source_identity=args.mode in ('pop','mix'),
+                              notes=rows),allow_nan=False))
+        return
     if args.syllables and not args.original_octave and args.mode!='pop':
         args.mode='pop'
     if args.mode=='pop':
@@ -334,6 +359,7 @@ def main():
         if i and n==events[i-1][2]: flags.append('Repeated attack')
         if not 60<=n+args.transpose<=96: flags.append('Outside the usual flute range')
         if flags: review.append([a,b,' | '.join(flags)])
+    from music21 import stream, note, meter, instrument, tempo, clef, metadata, key
     s=stream.Score()
     s.metadata=metadata.Metadata()
     s.metadata.title='FluteScore'
