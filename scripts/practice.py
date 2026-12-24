@@ -5,6 +5,7 @@ import math
 import re
 import subprocess
 import tempfile
+from pathlib import Path
 import xml.etree.ElementTree as ET
 
 import numpy as np
