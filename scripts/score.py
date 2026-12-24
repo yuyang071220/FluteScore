@@ -269,6 +269,7 @@ def main():
     ap.add_argument('--review-score', action='store_true', help='Export flagged PDF and note checks')
     ap.add_argument('--practice', action='store_true', help='Export all practice files')
     ap.add_argument('--soundfont', type=Path, help='Use a local General MIDI SF2 for playback')
+    ap.add_argument('--fusion', action='store_true', help='Experimental periodic foreground check for pop/mix')
     args=ap.parse_args()
     if args.soundfont and not (args.practice or args.video or args.preview):
         ap.error('--soundfont requires --preview, --video or --practice')
@@ -279,6 +280,8 @@ def main():
         args.mode='pop' if args.vocals else choose_mode(audio)
         print('Estimated mode:',args.mode)
     if args.vocals and args.mode!='pop': ap.error('--vocals needs --mode pop')
+    if args.fusion and (args.mode not in ('pop','mix') or args.syllables or args.vocals):
+        ap.error('--fusion requires pop or mix without syllable windows or a stem')
     from lead import reduce_mix,aligned
     review=[]
     initial_bpm=None
@@ -286,8 +289,12 @@ def main():
         if args.detailed: ap.error('Choose detailed or aligned melody')
         events,review=aligned(audio,SR,args.start,args.syllables)
     else:
+        detected=track(audio,'solo' if args.vocals else args.mode,review,args.start)
+        if args.fusion:
+            from fusion import fuse
+            detected=fuse(audio,SR,detected,lambda y:track(y,'solo'),review,args.start)
         events=[(round(a+args.start,4),round(b+args.start,4),n,c)
-                for a,b,n,c in track(audio,'solo' if args.vocals else args.mode,review,args.start)]
+                for a,b,n,c in detected]
         if args.mode in ('pop','mix') and not args.detailed:
             raw=events
             initial_bpm=args.bpm or estimate(raw)
