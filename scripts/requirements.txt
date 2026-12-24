@@ -1,0 +1,6 @@
+numpy>=1.26
+scipy>=1.11
+music21>=9.1
+verovio>=5
+cairosvg>=2.7
+pypdf>=4
