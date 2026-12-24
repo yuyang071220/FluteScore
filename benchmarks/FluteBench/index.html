@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FluteBench · Listening lab</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f5ef;color:#163530;font:16px/1.55 system-ui}main{width:min(980px,93%);margin:auto;padding:24px 0}header,nav,.row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}header{border-bottom:1px solid #bacac1;padding-bottom:14px}b{font-size:21px}small,label{font-weight:650;font-size:13px}h1{font:clamp(34px,5vw,56px) Georgia;margin:24px 0 6px}p{margin:5px 0 17px;color:#49625c}section{background:white;border-radius:18px;padding:22px;border:1px solid #dbe2da}article{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:15px 0}article>*{min-width:0}button,a,select,input,textarea{font:inherit;padding:10px 13px;border:1px solid #bbccc3;border-radius:9px;background:white;color:inherit;max-width:100%}button,a{cursor:pointer;font-weight:600;text-decoration:none;font-size:14px}button:hover,a:hover{border-color:#207e68}button.primary,a{background:#12604f;color:white}input{width:100%}textarea{width:100%;font:15px/1.5 monospace;resize:vertical;margin:8px 0}canvas{display:block;width:100%;height:100px}audio{width:100%;margin:12px 0}aside{background:#123d37;color:#9ff1c3;border-radius:14px;padding:18px;margin:16px 0}h2{font-size:19px;margin:0 0 15px}#stats{display:grid;grid-template-columns:repeat(3,1fr);text-align:center;margin:16px 0}strong{display:block;font-size:26px;color:#125645}#msg{color:#974017}#prompt{font-size:13px;background:#f7f8f4}footer{font-size:13px;color:#577067;margin:12px 0}button:disabled{opacity:.4;cursor:default}@media(max-width:700px){article{grid-template-columns:1fr}section{padding:15px}nav select{flex:1}h1{font-size:36px}}
+</style>
+<main>
+<header><b>♫ &nbsp;FluteBench</b><small>FLUTESCORE &nbsp; / &nbsp; LOCAL SESSION</small></header>
+<h1>Melody listening lab</h1>
+<p>Give an audio-capable AI one clip at a time. Paste its reply here to check pitch and timing.</p>
+<nav><select id="set" aria-label="Test set"><option>Quick test · 3 clips</option><option>Full set · 24 clips</option></select><select id="clip" aria-label="Clip"></select><button id="next">Next clip →</button></nav>
+<article>
+<section><h2>01 &nbsp; Listen & send</h2>
+<aside><div class="row"><b id="name"></b><small>8 SEC · MONO</small></div><canvas width="840" height="200"></canvas></aside>
+<audio controls></audio>
+<div class="row"><a id="save">Download WAV</a><button id="copy">Copy prompt</button></div>
+<textarea readonly id="prompt" aria-label="Task prompt" rows="7"></textarea>
+<small>Use a fresh chat. Send only the WAV and prompt. Keep this page private.</small></section>
+<section><h2>02 &nbsp; Check the response</h2>
+<label for="model">Model and version</label><input id="model" placeholder="One model per session">
+<textarea id="reply" rows="8" aria-label="Model response" placeholder="start_s,source_midi&#10;…"></textarea>
+<div class="row"><button id="score" class="primary">Score clip</button><button id="clear">Clear clip</button></div>
+<div id="msg" role="status"></div><div id="stats"></div><div id="detail"></div>
+</section></article>
+<section><div class="row"><b id="sum"></b><button id="export">Export results CSV</button></div><div id="overall"></div></section>
+<footer>Exact MIDI pitch · onset within 50 ms · no duration scoring. Synthetic development set. Scores are pooled over completed clips only. Responses stay in memory until you reload. Export before changing models.</footer>
+</main>
+<script>
+const $=id=>document.getElementById(id), audio=document.querySelector('audio'), sr=16000;
+$('prompt').value='Transcribe the lead melody only. Return plain CSV with header start_s,source_midi and one row per attack. Use seconds from the beginning of this clip and integer MIDI pitches in the original register (middle C = 60). Keep repeated attacks. Ignore backing and rests. Do not transpose or add commentary.';
+function generate(id){
+ const k=Math.floor((id-1)/3),shift=[-2,0,3][(id-1)%3], x=new Float64Array(8*sr),ref=[];
+ const notes=[74,78,81,83,81,78,76,74,76,79,83,86,85,81,78,74];
+ function tone(n,start,d,env,v=0){
+  let h=0;
+  for(let i=0;i<d*sr;i++){
+   let t=i/sr;
+   h+=2*Math.PI*440/sr*2**((n+shift-69+v*Math.sin(2*Math.PI*5.3*t))/12);
+   x[start*sr+i]+=env(t)*(Math.sin(h)+.23*Math.sin(2*h)+.08*Math.sin(3*h));
+  }
+ }
+ let start=0;
+ (k===7?[8,1,2,1,4,3,1,4,8]:Array(16).fill(2)).forEach((ticks,i)=>{
+  let d=ticks/4,n=notes[k===2?i-i%2:i];
+  if(k!==5||i%4!==3){
+   ref.push([start,n+shift]);
+   tone(n,start,d,t=>Math.max(0,Math.min(1,t/.018,(d-.052-t)/.018)),k===1?.4:0);
+  }
+  start+=d;
+ });
+ const chords=[[50,57,66],[47,54,62],[43,50,59],[45,52,61]];
+ if(k>=6)for(let i=0;i<32;i++)tone(chords[i>>3][i%3],i/4,.25,t=>.7*Math.exp(-7*t));
+ else if(k>=3)chords.forEach((c,j)=>c.forEach(n=>tone(n,2*j,2,t=>(k===4?.5:.18)*Math.min(1,t/.04,(2-t)/.04))));
+ const buf=new ArrayBuffer(44+2*x.length),dv=new DataView(buf);
+ function tag(i,str){for(let ch of str)dv.setUint8(i++,ch.charCodeAt(0))}
+ tag(0,'RIFF');tag(8,'WAVEfmt ');tag(36,'data');
+ for(let [i,n] of [[4,buf.byteLength-8],[16,16],[24,sr],[28,2*sr],[40,2*x.length]])dv.setUint32(i,n,true);
+ for(let [i,n] of [[20,1],[22,1],[32,2],[34,16]])dv.setUint16(i,n,true);
+ let peak=x.reduce((a,b)=>Math.max(a,Math.abs(b)),0);
+ x.forEach((y,i)=>dv.setInt16(44+2*i,26000*y/peak,true));
+ return {buf,ref,x,peak};
+}
+let ids,current,url,references,results={},drafts={};
+const pad=i=>'clip_'+String(i).padStart(2,'0');
+function show(){
+ current=+$('clip').value;
+ const {buf,ref,x,peak}=generate(current);references=ref;
+ if(url)URL.revokeObjectURL(url);
+ url=URL.createObjectURL(new Blob([buf],{type:'audio/wav'}));
+ audio.src=$('save').href=url;$('save').download=pad(current)+'.wav';$('name').textContent=pad(current);
+ let g=document.querySelector('canvas').getContext('2d');g.clearRect(0,0,840,200);g.fillStyle='#95ebc1';
+ for(let i=0;i<210;i++){let m=0;for(let j=Math.floor(i*x.length/210);j<(i+1)*x.length/210;j++)m=Math.max(m,Math.abs(x[j]));let h=Math.max(2,90*m/peak);g.fillRect(i*4,100-h,2.6,2*h)}
+ $('reply').value=drafts[current]||'';$('msg').textContent='';render();
+}
+function setup(){
+ ids=$('set').selectedIndex?Array.from({length:24},(_,i)=>i+1):[2,14,17];
+ $('clip').replaceChildren(...ids.map(i=>new Option(pad(i),i)));show()
+}
+function metrics([n,m,h]){return [m?h/m:0,h/n,2*h/(m+n)].map(x=>(100*x).toFixed(1)+'%')}
+function render(){
+ let r=results[current],done=ids.filter(i=>results[i]),total=[0,0,0];
+ for(let i of done)results[i].forEach((v,j)=>total[j]+=v);
+ $('stats').innerHTML=['Precision','Recall','F1'].map((s,j)=>'<div><small>'+s+'</small><strong>'+(r?metrics(r)[j]:'—')+'</strong></div>').join('');
+ $('detail').textContent=r? r[2]+' matches · '+(r[0]-r[2])+' missed · '+(r[1]-r[2])+' extra':'';
+ $('sum').textContent=done.length+' / '+ids.length+' complete';
+ $('overall').textContent=done.length?'Micro F1   '+metrics(total)[2]:'';
+ $('export').disabled=!done.length;
+ $('model').disabled=Object.keys(results).length>0;
+}
+$('score').onclick=()=>{
+ try{
+ let lines=$('reply').value.trim().replace(/^\x60{3}(csv)?\s*/i,'').replace(/\x60{3}$/,'').trim().split(/\r?\n/);
+ if(lines.shift().trim()!=='start_s,source_midi')throw Error('Expected header: start_s,source_midi');
+ let pred=lines.filter(s=>s.trim()).map((s,i)=>{
+ let a=s.split(',').map(v=>v.trim());
+ if(a.length!==2||!a[0]||!Number.isFinite(+a[0])||+a[0]<0||!/^\d+$/.test(a[1])||+a[1]>127)throw Error('Invalid data row '+(i+1));
+ return a.map(Number)
+ });
+ let h=references.filter(([t,n])=>pred.some(([a,p])=>n===p&&Math.abs(t-a)<=.0500001)).length;
+ results[current]=[references.length,pred.length,h];$('msg').textContent='';render()
+ }catch(e){$('msg').textContent=e.message}
+};
+$('reply').oninput=()=>{drafts[current]=$('reply').value;delete results[current];render()};
+$('clear').onclick=()=>{$('reply').value='';$('reply').oninput();$('msg').textContent=''};
+$('next').onclick=()=>{$('clip').selectedIndex=($('clip').selectedIndex+1)%ids.length;show()};
+$('set').onchange=setup;$('clip').onchange=show;
+$('copy').onclick=async()=>{try{await navigator.clipboard.writeText($('prompt').value);$('copy').textContent='Copied'}catch{$('prompt').select();$('copy').textContent='Copy selected text'}};
+$('export').onclick=()=>{
+ let model=$('model').value.replace(/[^\w .-]/g,'_').replace(/^[ -]+/,'')||'model';
+ let csv='model,clip,expected,predicted,hits,precision,recall,f1\n',total=[0,0,0];
+ function add(id,r){csv+=[model,id,...r,r[1]?r[2]/r[1]:0,r[2]/r[0],2*r[2]/(r[0]+r[1])].join(',')+'\n'}
+ for(let i of ids)if(results[i]){add(pad(i),results[i]);results[i].forEach((v,j)=>total[j]+=v)}
+ add('micro',total);
+ let link=document.createElement('a');link.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));link.download=model+'-results.csv';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),5000)
+};
+setup()
+</script></html>
