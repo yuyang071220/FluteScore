@@ -1,0 +1,1 @@
+Transcribe the lead melody only. Return plain CSV with header start_s,source_midi and one row per attack. Use seconds from the beginning of this clip and integer MIDI pitches in the original register (middle C = 60). Keep repeated attacks. Ignore backing and rests. Do not transpose or add commentary.

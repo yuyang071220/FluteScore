@@ -85,6 +85,8 @@ Run `python scripts/score.py song.wav output/compare --mode pop --fusion --pract
 
 ## Compare transcription systems
 
+[FluteBench](benchmarks/FluteBench) provides a three-clip pilot, a shared prompt and a per-clip scorer for external systems.
+
 Run `python tests/benchmark.py output/bench` with a fresh output path. It generates 24 synthetic WAV clips, an answer key and a baseline versus fusion report. The first three scenarios use the same flute detector in both columns. The others use pop mode at 120 BPM before octave adaptation. This is a development set used to tune the fallback, so results cannot estimate accuracy on new recordings.
 
 Give each system only the WAV files. Collect one CSV per clip (for example `clip_01.csv`) with columns `start_s,source_midi` in original concert pitch. Run `python tests/benchmark.py output/comparison --predictions responses`. Matching requires the exact MIDI note and onset within 50 ms. Precision penalizes extra notes, recall penalizes misses, and F1 combines both. Durations and articulation are outside this test.
