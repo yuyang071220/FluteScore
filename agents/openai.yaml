@@ -1,8 +1,7 @@
 interface:
   display_name: FluteScore
-  short_description: Turn audio or video into flute sheet music
-  default_prompt: Use $flutescore to transcribe the lead melody in this recording
-    for flute.
+  short_description: Hear the lead melody and read flute notes directly in chat
+  default_prompt: Use $flutescore to write the melody of this recording directly in chat.
   icon_small: assets/icon.svg
   icon_large: assets/icon.svg
 policy:
